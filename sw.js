@@ -1,4 +1,4 @@
-var CACHE = 'qbe-v1';
+var CACHE = 'qbe-v2';
 var ASSETS = ['./', './index.html', './styles.css', './app.js', './data.js', './manifest.json', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', function (e) {
