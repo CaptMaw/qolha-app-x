@@ -1,19 +1,43 @@
 (function () {
   'use strict';
 
-  var KEY = 'qbe_state_v1';
+  var KEY = 'qbe_state_v2';
   var app = document.getElementById('app');
-  var ui = { route: 'home', level: 1, quiz: null, game: null };
+  var ui = { route: 'home', level: 1, unit: null, quiz: null, game: null };
   var deferredPrompt = null;
 
-  /* ---------------- state ---------------- */
+  /* ---------------- helpers ---------------- */
   function pad(n) { return n < 10 ? '0' + n : '' + n; }
   function dayKey(d) { d = d || new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
   function daysBetween(a, b) { return Math.round((new Date(b + 'T00:00:00') - new Date(a + 'T00:00:00')) / 86400000); }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]; }); }
+  function shuffle(a) { for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
+  function starRow(n) { var out = ''; for (var i = 0; i < 3; i++) out += i < n ? '★' : '☆'; return out; }
+  function initial(w) { var m = String(w).match(/[A-Za-z]/); return m ? m[0].toUpperCase() : '•'; }
 
+  /* ---------------- data helpers ---------------- */
+  function allUnits() {
+    var out = [];
+    LEVELS.forEach(function (l) { l.units.forEach(function (u) { out.push({ unit: u, level: l }); }); });
+    return out;
+  }
+  function unitById(id) {
+    var found = null;
+    LEVELS.forEach(function (l) { l.units.forEach(function (u) { if (u.id === id) found = { unit: u, level: l }; }); });
+    if (!found) SECTIONS.forEach(function (s) { if (s.id === id) found = { unit: s, level: null }; });
+    return found;
+  }
+  function levelWords(l) { var n = 0; l.units.forEach(function (u) { n += u.words.length; }); return n; }
+  function totalWords() {
+    var n = 0;
+    LEVELS.forEach(function (l) { n += levelWords(l); });
+    SECTIONS.forEach(function (s) { n += s.words.length; });
+    return n;
+  }
+
+  /* ---------------- state ---------------- */
   var S;
   function persist(s) { S = s || S; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
-
   function load() {
     var s = null;
     try { s = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) {}
@@ -34,13 +58,15 @@
     persist(s);
     return s;
   }
-
   function starsFor(id) { return S.stars[id] || 0; }
   function totalStars() { var t = 0; for (var k in S.stars) t += S.stars[k] || 0; return t; }
-  function doneCount() { var n = 0; LEVELS.forEach(function (l) { if (starsFor(l.id) >= 1) n++; }); return n; }
-  function isUnlocked(i) { return i === 0 || starsFor(LEVELS[i - 1].id) >= 1; }
-  function levelById(id) { for (var i = 0; i < LEVELS.length; i++) if (LEVELS[i].id === id) return LEVELS[i]; return LEVELS[0]; }
-  function levelIndex(id) { for (var i = 0; i < LEVELS.length; i++) if (LEVELS[i].id === id) return i; return 0; }
+  function levelStars(l) { var n = 0; l.units.forEach(function (u) { n += starsFor(u.id); }); return n; }
+  function unitsDone(l) { var n = 0; l.units.forEach(function (u) { if (starsFor(u.id) >= 1) n++; }); return n; }
+  function levelUnlocked(i) {
+    if (i === 0) return true;
+    var prev = LEVELS[i - 1];
+    return levelStars(prev) >= 1;
+  }
 
   /* ---------------- audio ---------------- */
   var voice = null;
@@ -52,10 +78,7 @@
       if (!voice) for (var j = 0; j < vs.length; j++) { if (/^en/i.test(vs[j].lang)) { voice = vs[j]; break; } }
     } catch (e) {}
   }
-  if (window.speechSynthesis) {
-    pickVoice();
-    speechSynthesis.onvoiceschanged = pickVoice;
-  }
+  if (window.speechSynthesis) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
   function say(text) {
     if (!window.speechSynthesis || !text) return;
     try {
@@ -75,20 +98,15 @@
     speak: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M4 9.4h3.3L12 5.5v13L7.3 14.6H4z"/><path d="M15.4 9.2a3.8 3.8 0 0 1 0 5.6M18 6.6a7.4 7.4 0 0 1 0 10.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>'
   };
 
-  /* ---------------- helpers ---------------- */
-  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]; }); }
-  function shuffle(a) { for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
-  function starRow(n) { var out = ''; for (var i = 0; i < 3; i++) out += i < n ? '★' : '☆'; return out; }
-
-  /* ---------------- questions ---------------- */
-  function buildQuiz(level) {
-    var pool = level.words.slice();
-    shuffle(pool);
+  /* ---------------- quizzes ---------------- */
+  function buildQuiz(unit) {
+    var pool = shuffle(unit.words.slice());
+    var n = Math.min(6, Math.max(4, Math.round(unit.words.length / 8)));
     var qs = [];
-    for (var i = 0; i < 5; i++) {
+    for (var i = 0; i < n; i++) {
       var w = pool[i % pool.length];
-      var listen = i % 2 === 1;
-      var others = level.words.filter(function (x) { return x.en !== w.en; });
+      var listen = i % 3 === 2;
+      var others = unit.words.filter(function (x) { return x.en !== w.en && x.ar !== w.ar; });
       shuffle(others);
       var opts = others.slice(0, 3).map(function (x) { return listen ? { label: x.en, ltr: true, ok: false } : { label: x.ar, ok: false }; });
       opts.push(listen ? { label: w.en, ltr: true, ok: true } : { label: w.ar, ok: true });
@@ -96,10 +114,10 @@
     }
     return qs;
   }
-
   function buildGame() {
     var all = [];
-    LEVELS.forEach(function (l) { l.words.forEach(function (w) { all.push(w); }); });
+    LEVELS.forEach(function (l) { l.units.forEach(function (u) { u.words.forEach(function (w) { all.push(w); }); }); });
+    SECTIONS.forEach(function (s) { s.words.forEach(function (w) { all.push(w); }); });
     shuffle(all);
     var qs = [];
     for (var i = 0; i < 8; i++) {
@@ -116,15 +134,23 @@
   /* ---------------- views ---------------- */
   function viewHome() {
     var path = LEVELS.map(function (l, i) {
-      var unlocked = isUnlocked(i);
-      var st = starsFor(l.id);
+      var unlocked = levelUnlocked(i);
+      var st = levelStars(l);
       return '' +
-        '<button class="lvl' + (unlocked ? '' : ' locked') + (st > 0 ? ' done' : '') + '" data-action="open" data-level="' + l.id + '"' + (unlocked ? '' : ' disabled') + '>' +
+        '<button class="lvl' + (unlocked ? '' : ' locked') + (st > 0 ? ' done' : '') + '" data-action="openlevel" data-level="' + l.id + '"' + (unlocked ? '' : ' disabled') + '>' +
           '<span class="num">' + (unlocked ? l.id : I.lock) + '</span>' +
-          '<span class="lvtxt"><b>' + esc(l.title) + '</b><small>' + esc(l.sub) + ' · ' + l.words.length + ' كلمة</small></span>' +
-          '<span class="stars">' + starRow(st) + '</span>' +
+          '<span class="lvtxt"><b>' + esc(l.title) + '</b><small>' + esc(l.sub) + ' · ' + levelWords(l) + ' كلمة</small></span>' +
+          '<span class="stars">' + (st > 0 ? st + '★' : '☆☆☆') + '</span>' +
         '</button>';
     }).join('<span class="link"></span>');
+
+    var secs = SECTIONS.map(function (s) {
+      return '<button class="lvl sec" data-action="openunit" data-unit="' + s.id + '">' +
+        '<span class="num">★</span>' +
+        '<span class="lvtxt"><b>' + esc(s.title) + '</b><small>' + esc(s.sub) + ' · ' + s.words.length + ' كلمة</small></span>' +
+        '<span class="stars">' + (starsFor(s.id) > 0 ? starsFor(s.id) + '★' : '') + '</span>' +
+      '</button>';
+    }).join('');
 
     return '' +
       '<header class="top">' +
@@ -141,53 +167,83 @@
         (deferredPrompt ? '<button class="install" data-action="install">ثبّت التطبيق على الشاشة</button>' : '') +
         '<h2 class="sec">المستويات</h2>' +
         '<div class="path">' + path + '</div>' +
-        '<div class="prog-card"><div class="prog-top"><span>تقدمك</span><b>' + doneCount() + ' من ' + LEVELS.length + ' مستويات</b></div>' +
-        '<div class="prog"><i style="width:' + Math.round((doneCount() / LEVELS.length) * 100) + '%"></i></div></div>' +
-        '<p class="hint">خلص أي مستوى واجمع نجمة، والمستوى اللي بعده بيفتح.</p>' +
+        '<h2 class="sec">دايم متاح</h2>' +
+        '<div class="path">' + secs + '</div>' +
+        '<div class="prog-card"><div class="prog-top"><span>تقدمك</span><b>' + totalWords() + ' كلمة في التطبيق</b></div>' +
+        '<div class="prog"><i style="width:' + Math.round((totalStars() / (allUnits().length + SECTIONS.length)) * 100) + '%"></i></div></div>' +
+        '<p class="hint">كل وحدة فيها اختبار قصير. خلص أي مستوى واجمع نجمة، والمستوى اللي بعده بيفتح.</p>' +
       '</main>';
   }
 
   function viewLevel() {
-    var l = levelById(ui.level);
-    var cards = l.words.map(function (w) {
-      return '<div class="word">' +
-        '<span class="emoji">' + w.emoji + '</span>' +
-        '<span class="wtxt"><b dir="ltr">' + esc(w.en) + '</b><small>' + esc(w.ar) + ' · ' + esc(w.say) + '</small></span>' +
-        '<button class="speak" data-action="say" data-say="' + esc(w.en) + '" aria-label="اسمع ' + esc(w.en) + '">' + I.speak + '</button>' +
-      '</div>';
-    }).join('');
+    var l = null;
+    LEVELS.forEach(function (x) { if (x.id === ui.level) l = x; });
+    if (!l) { ui.route = 'home'; return viewHome(); }
+    var rows = l.units.map(function (u, i) {
+      var st = starsFor(u.id);
+      return '<button class="lvl unit' + (st > 0 ? ' done' : '') + '" data-action="openunit" data-unit="' + u.id + '">' +
+        '<span class="num">' + (i + 1) + '</span>' +
+        '<span class="lvtxt"><b>' + esc(u.title) + '</b><small>' + esc(u.sub) + ' · ' + u.words.length + ' كلمة</small></span>' +
+        '<span class="stars">' + starRow(st) + '</span>' +
+      '</button>';
+    }).join('<span class="link"></span>');
     return '<main>' +
       '<div class="bar"><button class="back" data-action="nav" data-route="home">› الرئيسية</button>' +
-        '<span class="badge">' + starRow(starsFor(l.id)) + '</span></div>' +
-      '<h2 class="sec">' + esc(l.title) + '</h2>' +
-      '<p class="sub">' + esc(l.sub) + ' — دوس على 🔊 تسمع النطق.</p>' +
+        '<span class="badge">' + unitsDone(l) + ' من ' + l.units.length + '</span></div>' +
+      '<h2 class="sec first">' + esc(l.title) + '</h2>' +
+      '<p class="sub">' + esc(l.sub) + ' — ' + levelWords(l) + ' كلمة.</p>' +
+      '<div class="path">' + rows + '</div>' +
+    '</main>';
+  }
+
+  function wordCard(w) {
+    return '<div class="word">' +
+      '<span class="badge-letter">' + esc(initial(w.en)) + '</span>' +
+      '<span class="wtxt"><b dir="ltr">' + esc(w.en) + '</b><small>' + esc(w.ar) + '</small></span>' +
+      '<button class="speak" data-action="say" data-say="' + esc(w.en) + '" aria-label="اسمع ' + esc(w.en) + '">' + I.speak + '</button>' +
+    '</div>';
+  }
+
+  function viewUnit() {
+    var rec = unitById(ui.unit);
+    if (!rec) { ui.route = 'home'; return viewHome(); }
+    var u = rec.unit, l = rec.level;
+    var cards = u.words.map(wordCard).join('');
+    var back = l ? '<button class="back" data-action="openlevel" data-level="' + l.id + '">› ' + esc(l.title) + '</button>'
+                 : '<button class="back" data-action="nav" data-route="home">› الرئيسية</button>';
+    return '<main>' +
+      '<div class="bar">' + back + '<span class="badge">' + starRow(starsFor(u.id)) + '</span></div>' +
+      '<h2 class="sec first">' + esc(u.title) + '</h2>' +
+      '<p class="sub">' + esc(u.sub) + ' — ' + u.words.length + ' كلمة. دوس على 🔊 تسمع النطق.</p>' +
       '<div class="words">' + cards + '</div>' +
-      '<button class="cta" data-action="quiz" data-level="' + l.id + '">ابدأ الاختبار</button>' +
+      '<button class="cta" data-action="quiz" data-unit="' + u.id + '">ابدأ الاختبار</button>' +
     '</main>';
   }
 
   function viewQuiz() {
     var q = ui.quiz;
     if (!q) { ui.route = 'home'; return viewHome(); }
+    var rec = unitById(q.unitId);
+    var u = rec ? rec.unit : { title: '', words: [] };
     if (q.done) {
-      var l = levelById(q.levelId);
-      var next = LEVELS[levelIndex(q.levelId) + 1];
+      var nextLevel = rec && rec.level ? LEVELS[LEVELS.indexOf(rec.level) + 1] : null;
+      var justUnlocked = nextLevel && levelUnlocked(LEVELS.indexOf(nextLevel)) && levelStars(LEVELS[LEVELS.indexOf(nextLevel) - 1]) === q.stars && q.stars >= 1;
       return '<main class="center">' +
         '<div class="result">' +
           '<div class="big">' + starRow(q.stars) + '</div>' +
           '<h2>' + (q.stars >= 1 ? 'برافو عليك!' : 'قربت خالص') + '</h2>' +
-          '<p>' + q.correct + ' من ' + q.qs.length + ' صح في «' + esc(l.title) + '».</p>' +
-          (q.stars >= 1 && next ? '<p class="good">المستوى اللي بعده اتفتح 🎉</p>' : '') +
+          '<p>' + q.correct + ' من ' + q.qs.length + ' صح في «' + esc(u.title) + '».</p>' +
+          (justUnlocked ? '<p class="good">المستوى اللي بعده اتفتح 🎉</p>' : '') +
           (q.stars === 0 ? '<p>جرّب تاني، بسيطة.</p>' : '') +
         '</div>' +
-        '<button class="cta" data-action="retry" data-level="' + q.levelId + '">جرّب تاني</button>' +
-        '<button class="ghost" data-action="nav" data-route="home">رجوع للمستويات</button>' +
+        '<button class="cta" data-action="retry" data-unit="' + q.unitId + '">جرّب تاني</button>' +
+        '<button class="ghost" data-action="openunit" data-unit="' + q.unitId + '">رجوع للكلمات</button>' +
       '</main>';
     }
     var cur = q.qs[q.i];
     var prompt = cur.mode === 'listen'
       ? '<button class="big-speak" data-action="say" data-say="' + esc(cur.word.en) + '">🔊 اسمع الكلمة</button><p class="q">اختار الكلمة اللي سمعتها</p>'
-      : '<div class="qword"><span class="emoji big">' + cur.word.emoji + '</span><b dir="ltr">' + esc(cur.word.en) + '</b></div><p class="q">إيه معناها بالعربي؟</p>';
+      : '<div class="qword"><span class="badge-letter big">' + esc(initial(cur.word.en)) + '</span><b dir="ltr">' + esc(cur.word.en) + '</b></div><p class="q">إيه معناها بالعربي؟</p>';
     var opts = cur.options.map(function (o, i) {
       var cls = 'opt';
       if (q.answered) {
@@ -198,7 +254,7 @@
         (o.ltr ? '<span dir="ltr">' + esc(o.label) + '</span>' : esc(o.label)) + '</button>';
     }).join('');
     return '<main>' +
-      '<div class="bar"><button class="back" data-action="quit">› خروج</button><span class="counter">' + 'سؤال ' + (q.i + 1) + ' من ' + q.qs.length + '</span></div>' +
+      '<div class="bar"><button class="back" data-action="quit">› خروج</button><span class="counter">سؤال ' + (q.i + 1) + ' من ' + q.qs.length + '</span></div>' +
       '<div class="prog"><i style="width:' + Math.round((q.i / q.qs.length) * 100) + '%"></i></div>' +
       prompt +
       '<div class="opts">' + opts + '</div>' +
@@ -240,14 +296,21 @@
 
   function viewWords() {
     var blocks = LEVELS.map(function (l) {
-      var rows = l.words.map(function (w) {
-        return '<div class="word"><span class="emoji">' + w.emoji + '</span>' +
-          '<span class="wtxt"><b dir="ltr">' + esc(w.en) + '</b><small>' + esc(w.ar) + ' · ' + esc(w.say) + '</small></span>' +
-          '<button class="speak" data-action="say" data-say="' + esc(w.en) + '">' + I.speak + '</button></div>';
+      var rows = l.units.map(function (u) {
+        return '<button class="lvl unit" data-action="openunit" data-unit="' + u.id + '">' +
+          '<span class="num">' + u.words.length + '</span>' +
+          '<span class="lvtxt"><b>' + esc(u.title) + '</b><small>' + esc(u.sub) + '</small></span>' +
+          '<span class="stars">' + starRow(starsFor(u.id)) + '</span></button>';
       }).join('');
-      return '<h2 class="sec">' + esc(l.title) + '</h2><div class="words">' + rows + '</div>';
+      return '<h2 class="sec">' + esc(l.title) + '</h2><div class="path">' + rows + '</div>';
     }).join('');
-    return '<main><h2 class="sec first">كل الكلمات</h2>' + blocks + '</main>';
+    var secs = SECTIONS.map(function (s) {
+      return '<button class="lvl unit sec" data-action="openunit" data-unit="' + s.id + '">' +
+        '<span class="num">' + s.words.length + '</span>' +
+        '<span class="lvtxt"><b>' + esc(s.title) + '</b><small>' + esc(s.sub) + '</small></span>' +
+        '<span class="stars">' + starRow(starsFor(s.id)) + '</span></button>';
+    }).join('');
+    return '<main><h2 class="sec first">كل الكلمات</h2>' + blocks + '<h2 class="sec">دايم متاح</h2><div class="path">' + secs + '</div></main>';
   }
 
   function nav(route) {
@@ -261,12 +324,13 @@
   function render() {
     var v;
     if (ui.route === 'level') v = viewLevel();
+    else if (ui.route === 'unit') v = viewUnit();
     else if (ui.route === 'quiz') v = viewQuiz();
     else if (ui.route === 'game') v = viewGame();
     else if (ui.route === 'words') v = viewWords();
     else v = viewHome();
     app.innerHTML = v + nav(ui.route);
-    var h = '#' + ui.route + (ui.route === 'level' || ui.route === 'quiz' ? '/' + ui.level : '');
+    var h = '#/' + ui.route + (ui.route === 'level' ? '/' + ui.level : '') + (ui.route === 'unit' ? '/' + ui.unit : '');
     if (location.hash !== h) { try { history.replaceState(null, '', h); } catch (e) {} }
     var q = ui.quiz, g = ui.game;
     if (ui.route === 'quiz' && q && !q.done && !q.answered && q.qs[q.i].mode === 'listen') say(q.qs[q.i].word.en);
@@ -283,14 +347,24 @@
       if (ui.route === 'game' && !ui.game) ui.game = { qs: buildGame(), i: 0, score: 0, answered: false, picked: -1, done: false };
       if (ui.route !== 'quiz') ui.quiz = null;
       render();
-    } else if (a === 'open') {
+    } else if (a === 'openlevel') {
       ui.level = parseInt(b.getAttribute('data-level'), 10);
       ui.route = 'level'; render();
+    } else if (a === 'openunit') {
+      ui.unit = b.getAttribute('data-unit');
+      ui.route = 'unit'; render();
     } else if (a === 'say') {
       say(b.getAttribute('data-say'));
     } else if (a === 'quiz') {
-      var id = parseInt(b.getAttribute('data-level'), 10);
-      ui.quiz = { levelId: id, qs: buildQuiz(levelById(id)), i: 0, correct: 0, answered: false, picked: -1, done: false, stars: 0 };
+      var uid = b.getAttribute('data-unit');
+      var rec = unitById(uid);
+      if (!rec) return;
+      ui.quiz = { unitId: uid, qs: buildQuiz(rec.unit), i: 0, correct: 0, answered: false, picked: -1, done: false, stars: 0 };
+      ui.route = 'quiz'; render();
+    } else if (a === 'retry') {
+      var uid2 = b.getAttribute('data-unit');
+      var rec2 = unitById(uid2);
+      ui.quiz = { unitId: uid2, qs: buildQuiz(rec2.unit), i: 0, correct: 0, answered: false, picked: -1, done: false, stars: 0 };
       ui.route = 'quiz'; render();
     } else if (a === 'answer') {
       var qq = ui.quiz; if (!qq || qq.answered) return;
@@ -299,35 +373,31 @@
       if (qq.qs[qq.i].options[idx].ok) qq.correct++;
       render();
     } else if (a === 'next') {
-      var q2 = ui.quiz;
-      q2.i++; q2.answered = false; q2.picked = -1;
-      if (q2.i >= q2.qs.length) {
-        q2.done = true;
-        var ratio = q2.correct / q2.qs.length;
-        q2.stars = ratio >= 1 ? 3 : ratio >= 0.8 ? 2 : ratio >= 0.6 ? 1 : 0;
-        if (q2.stars > starsFor(q2.levelId)) { S.stars[q2.levelId] = q2.stars; persist(); }
-        if (q2.stars >= 1) say('');
+      var qn = ui.quiz;
+      qn.answered = false; qn.picked = -1; qn.i++;
+      if (qn.i >= qn.qs.length) {
+        qn.done = true;
+        var ratio = qn.correct / qn.qs.length;
+        qn.stars = ratio >= 0.8 ? 3 : ratio >= 0.6 ? 2 : ratio >= 0.4 ? 1 : 0;
+        var cur = S.stars[qn.unitId] || 0;
+        if (qn.stars > cur) { S.stars[qn.unitId] = qn.stars; persist(); }
       }
-      render();
-    } else if (a === 'retry') {
-      var id2 = parseInt(b.getAttribute('data-level'), 10);
-      ui.quiz = { levelId: id2, qs: buildQuiz(levelById(id2)), i: 0, correct: 0, answered: false, picked: -1, done: false, stars: 0 };
       render();
     } else if (a === 'quit') {
       ui.quiz = null; ui.route = 'home'; render();
+    } else if (a === 'game') {
+      ui.game = { qs: buildGame(), i: 0, score: 0, answered: false, picked: -1, done: false };
+      render();
     } else if (a === 'ganswer') {
       var g = ui.game; if (!g || g.answered) return;
-      var gi = parseInt(b.getAttribute('data-i'), 10);
-      g.picked = gi; g.answered = true;
-      if (g.qs[g.i].options[gi].ok) g.score++;
+      var i2 = parseInt(b.getAttribute('data-i'), 10);
+      g.picked = i2; g.answered = true;
+      if (g.qs[g.i].options[i2].ok) g.score++;
       render();
     } else if (a === 'gnext') {
       var g2 = ui.game;
-      g2.i++; g2.answered = false; g2.picked = -1;
-      if (g2.i >= g2.qs.length) {
-        g2.done = true;
-        if (g2.score > S.best) { S.best = g2.score; persist(); }
-      }
+      g2.answered = false; g2.picked = -1; g2.i++;
+      if (g2.i >= g2.qs.length) { g2.done = true; if (g2.score > (S.best || 0)) { S.best = g2.score; persist(); } }
       render();
     } else if (a === 'quitgame') {
       ui.game = null; ui.route = 'home'; render();
@@ -336,40 +406,11 @@
     }
   });
 
-  window.addEventListener('beforeinstallprompt', function (e) {
-    e.preventDefault(); deferredPrompt = e;
-    if (ui.route === 'home') render();
-  });
-
-  /* ---------------- routing ---------------- */
-  function applyHash() {
-    var h = (location.hash || '').replace(/^#\/?/, '');
-    var parts = h.split('/');
-    var r = parts[0] || 'home';
-    if (r === 'level' || r === 'quiz') {
-      ui.level = parseInt(parts[1] || '1', 10) || 1;
-      ui.route = r;
-      ui.quiz = r === 'quiz' ? { levelId: ui.level, qs: buildQuiz(levelById(ui.level)), i: 0, correct: 0, answered: false, picked: -1, done: false, stars: 0 } : null;
-    } else if (r === 'game') {
-      ui.route = 'game';
-      ui.quiz = null;
-      if (!ui.game) ui.game = { qs: buildGame(), i: 0, score: 0, answered: false, picked: -1, done: false };
-    } else if (r === 'words') {
-      ui.route = 'words'; ui.quiz = null;
-    } else {
-      ui.route = 'home'; ui.quiz = null;
-    }
-  }
-  window.addEventListener('hashchange', function () { applyHash(); render(); });
-
-  /* ---------------- boot ---------------- */
-  S = load();
-  applyHash();
-  window.__qbe = { get state() { return S; }, get ui() { return ui; } };
+  window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); deferredPrompt = e; render(); });
   if ('serviceWorker' in navigator) {
-    window.addEventListener('load', function () {
-      navigator.serviceWorker.register('sw.js').catch(function () {});
-    });
+    window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });
   }
+
+  load();
   render();
 })();

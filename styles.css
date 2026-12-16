@@ -169,3 +169,15 @@ main{flex:1;display:flex;flex-direction:column}
 .prog-top{display:flex;justify-content:space-between;align-items:baseline;font-size:12.5px;color:var(--muted);margin-bottom:8px}
 .prog-top b{color:var(--ink);font-size:13px}
 .prog-card .prog{margin:0;height:7px}
+
+/* v2: letter badge instead of emoji */
+.badge-letter{
+  width:44px;height:44px;flex:0 0 44px;border-radius:14px;
+  background:#E7F4F5;color:var(--brand-2);
+  display:grid;place-items:center;font-size:20px;font-weight:700;line-height:1;
+}
+.badge-letter.big{width:56px;height:56px;flex:0 0 56px;border-radius:18px;font-size:26px}
+.qword{display:flex;flex-direction:column;align-items:center;gap:8px;margin:6px 0 2px}
+.lvl.unit .num{background:#F6F1E7;color:var(--brand-2);font-size:15px}
+.lvl.sec .num{background:#FDF3E3;color:#B8761C}
+.lvl.sec .lvtxt b{color:var(--brand-2)}
