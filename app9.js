@@ -19,7 +19,9 @@
       backToWords: 'رجوع للكلمات', wellDone: 'برافو عليك!', soClose: 'قربت خالص',
       correctIn: 'صح في', nextUnlocked: 'المستوى اللي بعده اتفتح 🎉', tryAgainHint: 'جرّب تاني، بسيطة.',
       playAgain: 'العب تاني', back: 'رجوع', best: 'أحسن نتيجة عندك', correct: 'صح',
-      home: 'الرئيسية', words: 'المفردات', game: 'لعبة', allWords: 'كل المفردات', grammar: 'قواعد', lessons: 'دروس', convs: 'محادثات', switchLang: 'English', theme: 'الوضع الليلي', noVoice: 'جهازك مفيهوش صوت إنجليزي، فزرار النطق 🔊 مش هيشتغّل. تقدر تنزّل حزمة صوت إنجليزي من إعدادات اللغة في جهازك.'
+      home: 'الرئيسية', words: 'المفردات', game: 'لعبة', allWords: 'كل المفردات', grammar: 'قواعد', lessons: 'دروس', convs: 'محادثات', switchLang: 'English', theme: 'الوضع الليلي', noVoice: 'جهازك مفيهوش صوت إنجليزي، فزرار النطق 🔊 مش هيشتغّل. تقدر تنزّل حزمة صوت إنجليزي من إعدادات اللغة في جهازك.',
+      speed: 'سرعة النطق', slowOn: 'نطق بطيء', continueT: 'كمّل تعلّمك', reviewT: 'راجع غلطاتك', reviewSub: 'الكلمات اللي غلطت فيها', reviewEmpty: 'مفيش غلطات للمراجعة دلوقتي — برافو!', startNow: 'يلا نبدأ',
+      gameTitle: 'تحدّي الكلمات', gameSub: 'جاوب بسرعة · اجمع متتالية · حافظ على محاولاتك', gamePlay: 'ابدأ التحدّي', livesL: 'محاولات', comboL: 'متتالية', scoreL: 'النقط', record: 'أعلى نتيجة', newRecord: 'رقم قياسي جديد! 🎉', timeUp: 'خلص الوقت!', gameOver: 'خلصت اللعبة', wordsSeen: 'كلمة', again: 'العب تاني'
     },
     en: {
       app: 'Say it in English', tag: 'Learn English in minutes',
@@ -32,7 +34,9 @@
       backToWords: 'Back to words', wellDone: 'Well done!', soClose: 'So close',
       correctIn: 'correct in', nextUnlocked: 'Next level unlocked 🎉', tryAgainHint: 'Try again, you can do it.',
       playAgain: 'Play again', back: 'Back', best: 'Your best score', correct: 'correct',
-      home: 'Home', words: 'Vocabulary', game: 'Game', allWords: 'All vocabulary', grammar: 'Grammar', lessons: 'lessons', convs: 'Conversations', switchLang: 'عربي', theme: 'Dark mode', noVoice: 'Your device has no English voice, so the 🔊 button can’t speak. Add an English voice in your device language settings.'
+      home: 'Home', words: 'Vocabulary', game: 'Game', allWords: 'All vocabulary', grammar: 'Grammar', lessons: 'lessons', convs: 'Conversations', switchLang: 'عربي', theme: 'Dark mode', noVoice: 'Your device has no English voice, so the 🔊 button can’t speak. Add an English voice in your device language settings.',
+      speed: 'Speech speed', slowOn: 'Slow speech', continueT: 'Continue learning', reviewT: 'Review mistakes', reviewSub: 'Words you missed', reviewEmpty: 'No mistakes to review — great job!', startNow: 'Let’s go',
+      gameTitle: 'Word Challenge', gameSub: 'Answer fast · build combos · keep your lives', gamePlay: 'Start challenge', livesL: 'lives', comboL: 'combo', scoreL: 'Score', record: 'Best score', newRecord: 'New record! 🎉', timeUp: 'Time’s up!', gameOver: 'Game over', wordsSeen: 'words', again: 'Play again'
     }
   };
   var LANG = 'ar';
@@ -89,6 +93,8 @@
     if (typeof s.best !== 'number') s.best = 0;
     if (s.lang !== 'en' && s.lang !== 'ar') s.lang = 'ar';
     if (s.theme !== 'dark' && s.theme !== 'light') s.theme = 'light';
+    if (typeof s.slow !== 'boolean') s.slow = false;
+    if (!s.miss || typeof s.miss !== 'object') s.miss = {};
     var t = dayKey();
     if (s.lastDay !== t) {
       if (!s.lastDay) s.streak = 1;
@@ -111,16 +117,45 @@
     if (i === 0) return true;
     return levelStars(LEVELS[i - 1]) >= 1;
   }
+  function allWordsFlat() {
+    var all = [];
+    LEVELS.forEach(function (l) { l.units.forEach(function (u) { u.words.forEach(function (w) { all.push(w); }); }); });
+    SECTIONS.forEach(function (s) { s.words.forEach(function (w) { all.push(w); }); });
+    return all;
+  }
+  function addMiss(w) { if (w && w.en) S.miss[w.en] = { en: w.en, ar: w.ar, ex: w.ex }; }
+  function clearMiss(w) { if (w && w.en && S.miss[w.en]) delete S.miss[w.en]; }
+  function missList() { var a = []; for (var k in S.miss) a.push(S.miss[k]); return a; }
+  function nextUnit() {
+    for (var li = 0; li < LEVELS.length; li++) {
+      if (!levelUnlocked(li)) break;
+      var us = LEVELS[li].units;
+      for (var ui2 = 0; ui2 < us.length; ui2++) { if (starsFor(us[ui2].id) < 1) return { unit: us[ui2], level: LEVELS[li] }; }
+    }
+    return null;
+  }
 
   /* ---------------- audio ---------------- */
   var voice = null;
   var ttsState = window.speechSynthesis ? 'unknown' : 'none';
+  function scoreVoice(v) {
+    var n = ((v.name || '') + ' ' + (v.voiceURI || ''));
+    var s;
+    if (/en[-_]US/i.test(v.lang)) s = 40; else if (/^en/i.test(v.lang)) s = 20; else return -1;
+    if (/google/i.test(n)) s += 30;                                  // Google voices sound natural
+    if (/natural|neural|online|premium|enhanced/i.test(n)) s += 28;  // Microsoft/Apple premium
+    if (/samantha|allison|ava|serena|aaron|siri/i.test(n)) s += 18;  // good Apple voices
+    if (/microsoft/i.test(n)) s += 8;
+    if (/compact|espeak|pico|zarvox|albert/i.test(n)) s -= 25;       // robotic/novelty
+    if (v.localService === false) s += 6;
+    return s;
+  }
   function pickVoice() {
     try {
       var vs = window.speechSynthesis ? (speechSynthesis.getVoices() || []) : [];
-      voice = null;
-      for (var i = 0; i < vs.length; i++) { if (/en[-_]US/i.test(vs[i].lang)) { voice = vs[i]; break; } }
-      if (!voice) for (var j = 0; j < vs.length; j++) { if (/^en/i.test(vs[j].lang)) { voice = vs[j]; break; } }
+      var best = null, bestScore = -1;
+      for (var i = 0; i < vs.length; i++) { var sc = scoreVoice(vs[i]); if (sc > bestScore) { bestScore = sc; best = vs[i]; } }
+      voice = best;
       if (vs.length) {
         var ns = voice ? 'ok' : 'none';
         if (ns !== ttsState) { ttsState = ns; if (typeof S !== 'undefined' && S && (ui.route === 'unit' || ui.route === 'home')) render(); }
@@ -128,16 +163,23 @@
     } catch (e) {}
   }
   if (window.speechSynthesis) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
+  var warmed = false;
+  function warmTTS() {
+    if (warmed || !window.speechSynthesis) return; warmed = true;
+    try { var u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch (e) {}
+  }
   function ttsNote() { return ttsState === 'none' ? '<p class="ttsnote">🔇 ' + esc(T('noVoice')) + '</p>' : ''; }
-  function say(text) {
+  function say(text, slow) {
     if (!window.speechSynthesis || !text) return;
     try {
       speechSynthesis.cancel();
       var u = new SpeechSynthesisUtterance(text);
       u.lang = 'en-US';
-      u.rate = 0.85;
+      u.rate = slow ? 0.55 : ((S && S.slow) ? 0.62 : 0.9);
+      u.pitch = 1;
       if (voice) u.voice = voice;
       speechSynthesis.speak(u);
+      setTimeout(function () { try { if (speechSynthesis.paused) speechSynthesis.resume(); } catch (e) {} }, 130);
     } catch (e) {}
   }
 
@@ -164,21 +206,73 @@
     }
     return qs;
   }
-  function buildGame() {
-    var all = [];
-    LEVELS.forEach(function (l) { l.units.forEach(function (u) { u.words.forEach(function (w) { all.push(w); }); }); });
-    SECTIONS.forEach(function (s) { s.words.forEach(function (w) { all.push(w); }); });
-    shuffle(all);
-    var qs = [];
-    for (var i = 0; i < 8; i++) {
-      var w = all[i % all.length];
-      var others = all.filter(function (x) { return x.en !== w.en; });
-      shuffle(others);
-      var opts = others.slice(0, 3).map(function (x) { return { label: x.en, ltr: true, ok: false }; });
+  function makeGQ(w, pool, mode) {
+    var others = pool.filter(function (x) { return x.en !== w.en && x.ar !== w.ar; });
+    shuffle(others);
+    var opts;
+    if (mode === 'ar2en') {                 // show Arabic meaning, choose the English word
+      opts = others.slice(0, 3).map(function (x) { return { label: x.en, ltr: true, ok: false }; });
       opts.push({ label: w.en, ltr: true, ok: true });
-      qs.push({ word: w, options: shuffle(opts) });
+    } else {                                // 'listen' / 'en2ar': choose the Arabic meaning
+      opts = others.slice(0, 3).map(function (x) { return { label: x.ar, ok: false }; });
+      opts.push({ label: w.ar, ok: true });
     }
+    return { mode: mode, word: w, options: shuffle(opts) };
+  }
+  var GMODES = ['listen', 'en2ar', 'ar2en'];
+  function buildGamePool(words, count) {
+    var pool = (words && words.length >= 4) ? words : allWordsFlat();
+    if (pool.length < 4) return [];
+    var deck = shuffle(pool.slice());
+    var qs = [];
+    for (var i = 0; i < count; i++) { qs.push(makeGQ(deck[i % deck.length], pool, GMODES[i % GMODES.length])); }
     return qs;
+  }
+  function newGame(words) {
+    return { qs: buildGamePool(words, 80), i: 0, score: 0, lives: 3, combo: 0, maxCombo: 0, answered: false, picked: -1, done: false, seen: 0, gain: 0, review: !!(words && words.length) };
+  }
+
+  /* game timers */
+  var gTimer = null, gAdvance = null, gDeadline = 0, gDur = 0;
+  function gClear() { if (gTimer) { clearInterval(gTimer); gTimer = null; } if (gAdvance) { clearTimeout(gAdvance); gAdvance = null; } }
+  function gStart() {
+    gClear();
+    var g = ui.game; if (!g || g.done || g.answered) return;
+    gDur = Math.max(5000, 11000 - Math.floor(g.score / 80) * 1000);
+    gDeadline = Date.now() + gDur;
+    if (g.qs[g.i].mode === 'listen') say(g.qs[g.i].word.en);
+    gTimer = setInterval(function () {
+      var left = gDeadline - Date.now();
+      var bar = document.getElementById('gtimebar');
+      if (bar) bar.style.width = Math.max(0, (left / gDur) * 100) + '%';
+      if (left <= 0) { gClear(); gResolve(-1); }
+    }, 80);
+  }
+  function gResolve(idx) {
+    var g = ui.game; if (!g || g.answered) return;
+    gClear();
+    var cur = g.qs[g.i];
+    var correct = idx >= 0 && cur.options[idx].ok;
+    g.answered = true; g.picked = idx; g.seen++;
+    if (correct) {
+      g.combo++; if (g.combo > g.maxCombo) g.maxCombo = g.combo;
+      var mult = Math.min(1 + Math.floor((g.combo - 1) / 3), 4);
+      var left = Math.max(0, gDeadline - Date.now());
+      g.gain = 10 * mult + Math.round((left / gDur) * 5);
+      g.score += g.gain;
+      clearMiss(cur.word);
+    } else {
+      g.combo = 0; g.gain = 0; g.lives--;
+      addMiss(cur.word);
+    }
+    persist();
+    say(cur.word.en);
+    render();
+    if (g.lives <= 0) {
+      gAdvance = setTimeout(function () { g.done = true; if (g.score > (S.best || 0)) { S.best = g.score; persist(); } render(); }, 1200);
+    } else {
+      gAdvance = setTimeout(function () { g.i++; g.answered = false; g.picked = -1; render(); }, 1050);
+    }
   }
 
   /* ---------------- views ---------------- */
@@ -189,6 +283,7 @@
         '<div><h1>' + esc(T('app')) + '</h1><p>' + esc(T('tag')) + '</p></div>' +
       '</div>' +
       '<div class="stats">' +
+        '<button class="themebtn' + (S.slow ? ' active' : '') + '" data-action="speed" aria-label="' + esc(T('speed')) + '" title="' + esc(T('speed')) + '">' + (S.slow ? '🐢' : '🐇') + '</button>' +
         '<button class="themebtn" data-action="theme" aria-label="' + esc(T('theme')) + '" title="' + esc(T('theme')) + '">' + (isDark() ? '☀️' : '🌙') + '</button>' +
         '<button class="langbtn" data-action="lang">' + esc(T('switchLang')) + '</button>' +
         '<div class="pill">' + I.flame + '<b>' + S.streak + '</b><small>' + esc(T('streak')) + '</small></div>' +
@@ -217,9 +312,24 @@
       '</button>';
     }).join('');
 
+    var nx = nextUnit();
+    var mc = missList().length;
+    var hero = '';
+    if (nx) {
+      hero += '<button class="hero" data-action="continue">' +
+        '<div class="htxt"><small>▶ ' + esc(T('continueT')) + '</small><b dir="auto">' + esc(tt(nx.unit, 'title')) + '</b></div>' +
+        '<span class="hgo">' + esc(T('startNow')) + ' ' + arrow() + '</span></button>';
+    }
+    if (mc >= 4) {
+      hero += '<button class="hero rev" data-action="review">' +
+        '<div class="htxt"><small>🔁 ' + esc(T('reviewT')) + '</small><b>' + mc + ' ' + esc(T('word')) + '</b></div>' +
+        '<span class="hgo">' + arrow() + '</span></button>';
+    }
+
     return header() +
       '<main>' +
         (deferredPrompt ? '<button class="install" data-action="install">' + esc(T('install')) + '</button>' : '') +
+        hero +
         '<h2 class="sec">' + esc(T('levels')) + '</h2>' +
         '<div class="path">' + path + '</div>' +
         '<h2 class="sec">' + esc(T('always')) + '</h2>' +
@@ -264,7 +374,9 @@
   function wordCard(w) {
     return '<div class="word">' +
       '<span class="badge-letter">' + esc(initial(w.en)) + '</span>' +
-      '<span class="wtxt"><b dir="ltr">' + esc(w.en) + '</b><small>' + esc(w.ar) + '</small>' +
+      '<span class="wtxt"><b dir="ltr">' + esc(w.en) + '</b>' +
+        (w.pr ? '<small class="wpr" dir="rtl">' + esc(w.pr) + '</small>' : '') +
+        '<small>' + esc(w.ar) + '</small>' +
         (w.ex ? '<small class="wex" dir="ltr">' + esc(w.ex) + '</small>' : '') +
       '</span>' +
       '<button class="speak" data-action="say" data-say="' + esc(w.en) + '" aria-label="' + esc(w.en) + '">' + I.speak + '</button>' +
@@ -330,35 +442,64 @@
     '</main>';
   }
 
+  function hearts(n) { var s = ''; for (var i = 0; i < 3; i++) s += '<span class="heart' + (i < n ? '' : ' dead') + '">' + (i < n ? '❤' : '♡') + '</span>'; return s; }
+  function gameIntro() {
+    var mc = missList().length;
+    return '<div class="gintro">' +
+      '<div class="gbadge">🎯</div>' +
+      '<h2 class="gtitle">' + esc(T('gameTitle')) + '</h2>' +
+      '<p class="gsub">' + esc(T('gameSub')) + '</p>' +
+      '<div class="grec"><span>🏆 ' + esc(T('record')) + '</span><b>' + (S.best || 0) + '</b></div>' +
+      '<button class="cta" data-action="game">' + esc(T('gamePlay')) + '</button>' +
+      (mc ? '<button class="ghost" data-action="review">🔁 ' + esc(T('reviewT')) + ' (' + mc + ')</button>' : '') +
+    '</div>';
+  }
   function viewGame() {
     var g = ui.game;
-    if (!g) { ui.route = 'home'; return viewHome(); }
+    if (!g) { return '<main class="center">' + gameIntro() + '</main>'; }
     if (g.done) {
+      var best = Math.max(S.best || 0, g.score);
+      var rec = g.score >= best && g.score > 0;
       return '<main class="center">' +
-        '<div class="result"><div class="big">🎮</div>' +
-          '<h2>' + g.score + ' ' + esc(T('of')) + ' ' + g.qs.length + '</h2>' +
-          '<p>' + esc(T('best')) + ': ' + Math.max(S.best, g.score) + '</p>' +
+        '<div class="result">' +
+          '<div class="big">' + (rec ? '🏆' : '🎮') + '</div>' +
+          '<h2>' + g.score + ' <small style="font-size:16px;color:var(--muted)">' + esc(T('scoreL')) + '</small></h2>' +
+          (rec ? '<p class="good">' + esc(T('newRecord')) + '</p>' : '<p>' + esc(T('record')) + ': ' + best + '</p>') +
+          '<p>🔥 ' + g.maxCombo + ' ' + esc(T('comboL')) + ' · ' + g.seen + ' ' + esc(T('wordsSeen')) + '</p>' +
         '</div>' +
-        '<button class="cta" data-action="game">' + esc(T('playAgain')) + '</button>' +
-        '<button class="ghost" data-action="nav" data-route="home">' + esc(T('back')) + '</button>' +
+        '<button class="cta" data-action="game">' + esc(T('again')) + '</button>' +
+        '<button class="ghost" data-action="nav" data-route="home">' + esc(T('home')) + '</button>' +
       '</main>';
     }
     var cur = g.qs[g.i];
+    var prompt;
+    if (cur.mode === 'listen') {
+      prompt = '<div class="gask"><button class="big-speak" data-action="say" data-say="' + esc(cur.word.en) + '">🔊</button>' +
+        '<button class="slowbtn" data-action="say" data-say="' + esc(cur.word.en) + '" data-slow="1">🐢</button></div>' +
+        '<p class="q">' + esc(T('chooseHeard')) + '</p>';
+    } else if (cur.mode === 'ar2en') {
+      prompt = '<div class="qword"><b class="gbig" dir="rtl">' + esc(cur.word.ar) + '</b></div><p class="q">' + esc(LANG === 'en' ? 'Choose the English word' : 'اختار الكلمة الإنجليزية') + '</p>';
+    } else {
+      prompt = '<div class="qword"><span class="badge-letter big">' + esc(initial(cur.word.en)) + '</span><b class="gbig" dir="ltr">' + esc(cur.word.en) + '</b>' +
+        '<button class="speak" data-action="say" data-say="' + esc(cur.word.en) + '">' + I.speak + '</button></div>' +
+        '<p class="q">' + esc(T('whatMeans')) + '</p>';
+    }
     var opts = cur.options.map(function (o, i) {
       var cls = 'opt';
-      if (g.answered) {
-        if (o.ok) cls += ' right';
-        else if (i === g.picked) cls += ' wrong';
-      }
+      if (g.answered) { if (o.ok) cls += ' right'; else if (i === g.picked) cls += ' wrong'; }
       return '<button class="' + cls + '" data-action="ganswer" data-i="' + i + '"' + (g.answered ? ' disabled' : '') + '>' +
-        '<span dir="ltr">' + esc(o.label) + '</span></button>';
+        (o.ltr ? '<span dir="ltr">' + esc(o.label) + '</span>' : esc(o.label)) + '</button>';
     }).join('');
+    var gain = (g.answered && g.gain > 0) ? '<span class="gain">+' + g.gain + (g.combo > 1 ? ' 🔥' + g.combo : '') + '</span>' : '';
     return '<main>' +
-      '<div class="bar"><button class="back" data-action="quitgame">' + arrow() + ' ' + esc(T('exit')) + '</button><span class="counter">' + g.score + ' ' + esc(T('correct')) + ' · ' + esc(T('question')) + ' ' + (g.i + 1) + ' ' + esc(T('of')) + ' ' + g.qs.length + '</span></div>' +
-      '<button class="big-speak" data-action="say" data-say="' + esc(cur.word.en) + '">🔊 ' + esc(T('listen')) + '</button>' +
-      '<p class="q">' + esc(T('chooseHeard')) + '</p>' +
+      '<div class="gstat">' +
+        '<button class="back" data-action="quitgame">' + arrow() + ' ' + esc(T('exit')) + '</button>' +
+        '<span class="glives">' + hearts(g.lives) + '</span>' +
+        '<span class="gscore">' + (g.combo > 1 ? '<i class="gcombo">🔥' + g.combo + '</i> ' : '') + g.score + '</span>' +
+      '</div>' +
+      '<div class="gtime"><i id="gtimebar" style="width:100%"></i></div>' +
+      '<div class="gstage">' + prompt + gain + '</div>' +
       '<div class="opts">' + opts + '</div>' +
-      (g.answered ? '<button class="cta" data-action="gnext">' + esc(g.i + 1 < g.qs.length ? T('next') : T('done')) + '</button>' : '') +
     '</main>';
   }
 
@@ -406,7 +547,14 @@
   }
   function renderItems(items) {
     return (items || []).map(function (it) {
-      if (it.t === 'p') return '<p class="lp" dir="auto">' + esc(it.x) + '</p>';
+      if (it.t === 'p') {
+        if (/[A-Za-z]/.test(it.x)) {
+          var sp = it.x.replace(/^[^:]{1,14}:\s*/, '');
+          return '<div class="lp2"><p class="lp" dir="auto">' + esc(it.x) + '</p>' +
+            '<button class="lspeak" data-action="say" data-say="' + esc(sp) + '" aria-label="speak">' + I.speak + '</button></div>';
+        }
+        return '<p class="lp" dir="auto">' + esc(it.x) + '</p>';
+      }
       if (it.t === 'ar') return '<p class="lar" dir="rtl">' + esc(it.x) + '</p>';
       if (it.t === 'ex') return '<div class="lex" dir="auto"><span class="lic">→</span><span>' + esc(it.x.replace(/^→\s*/, '')) + '</span></div>';
       if (it.t === 'sub') return '<h4 class="lsub" dir="auto">' + esc(it.x) + '</h4>';
@@ -506,6 +654,7 @@
 
   function render() {
     applyDir();
+    if (ui.route !== 'game') gClear();
     var v;
     if (ui.route === 'convs') v = viewConvs();
     else if (ui.route === 'conv') v = viewConv();
@@ -522,15 +671,18 @@
     if (location.hash !== h) { try { history.replaceState(null, '', h); } catch (e) {} }
     var q = ui.quiz, g = ui.game;
     if (ui.route === 'quiz' && q && !q.done && !q.answered && q.qs[q.i].mode === 'listen') say(q.qs[q.i].word.en);
-    if (ui.route === 'game' && g && !g.done && !g.answered) say(g.qs[g.i].word.en);
+    if (ui.route === 'game' && g && !g.done && !g.answered) gStart();
   }
 
   /* ---------------- actions ---------------- */
   app.addEventListener('click', function (e) {
+    warmTTS();
     var b = e.target.closest('[data-action]');
     if (!b) return;
     var a = b.getAttribute('data-action');
-    if (a === 'theme') {
+    if (a === 'speed') {
+      S.slow = !S.slow; persist(); render();
+    } else if (a === 'theme') {
       S.theme = isDark() ? 'light' : 'dark';
       persist(); applyTheme(); render();
     } else if (a === 'lang') {
@@ -539,7 +691,7 @@
       render();
     } else if (a === 'nav') {
       ui.route = b.getAttribute('data-route');
-      if (ui.route === 'game' && !ui.game) ui.game = { qs: buildGame(), i: 0, score: 0, answered: false, picked: -1, done: false };
+      if (ui.route === 'game' && ui.game && ui.game.done) ui.game = null;
       if (ui.route !== 'quiz') ui.quiz = null;
       render();
     } else if (a === 'openlevel') {
@@ -559,7 +711,7 @@
       ui.unit = b.getAttribute('data-unit');
       ui.route = 'unit'; render();
     } else if (a === 'say') {
-      say(b.getAttribute('data-say'));
+      say(b.getAttribute('data-say'), b.getAttribute('data-slow') === '1');
     } else if (a === 'quiz') {
       var uid = b.getAttribute('data-unit');
       var rec = unitById(uid);
@@ -575,7 +727,9 @@
       var qq = ui.quiz; if (!qq || qq.answered) return;
       var idx = parseInt(b.getAttribute('data-i'), 10);
       qq.picked = idx; qq.answered = true;
-      if (qq.qs[qq.i].options[idx].ok) qq.correct++;
+      if (qq.qs[qq.i].options[idx].ok) { qq.correct++; clearMiss(qq.qs[qq.i].word); }
+      else addMiss(qq.qs[qq.i].word);
+      persist();
       render();
     } else if (a === 'next') {
       var qn = ui.quiz;
@@ -591,21 +745,20 @@
     } else if (a === 'quit') {
       ui.quiz = null; ui.route = 'home'; render();
     } else if (a === 'game') {
-      ui.game = { qs: buildGame(), i: 0, score: 0, answered: false, picked: -1, done: false };
-      render();
+      ui.game = newGame(null); ui.route = 'game'; render();
+    } else if (a === 'review') {
+      var ml = missList();
+      if (ml.length < 4) { ui.route = 'home'; render(); return; }
+      ui.game = newGame(ml); ui.route = 'game'; render();
     } else if (a === 'ganswer') {
-      var g = ui.game; if (!g || g.answered) return;
-      var i2 = parseInt(b.getAttribute('data-i'), 10);
-      g.picked = i2; g.answered = true;
-      if (g.qs[g.i].options[i2].ok) g.score++;
-      render();
-    } else if (a === 'gnext') {
-      var g2 = ui.game;
-      g2.answered = false; g2.picked = -1; g2.i++;
-      if (g2.i >= g2.qs.length) { g2.done = true; if (g2.score > (S.best || 0)) { S.best = g2.score; persist(); } }
+      if (!ui.game || ui.game.answered) return;
+      gResolve(parseInt(b.getAttribute('data-i'), 10));
+    } else if (a === 'continue') {
+      var nx = nextUnit();
+      if (nx) { ui.unit = nx.unit.id; ui.route = 'unit'; } else { ui.route = 'words'; }
       render();
     } else if (a === 'quitgame') {
-      ui.game = null; ui.route = 'home'; render();
+      gClear(); ui.game = null; ui.route = 'home'; render();
     } else if (a === 'install') {
       if (deferredPrompt) { deferredPrompt.prompt(); deferredPrompt = null; }
     }
