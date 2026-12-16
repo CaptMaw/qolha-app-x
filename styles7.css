@@ -303,3 +303,30 @@ html.dark .langbtn:active,html.dark .themebtn:active{background:#1F2B3B}
   cursor:pointer;align-self:center;
 }
 .themebtn:active{background:#E8F2F7}
+
+/* ===== v8: example sentences, voice notice, 5-item nav, card differentiation ===== */
+
+/* example sentence under a vocabulary word */
+.wex{font-size:12px;color:var(--brand-2);line-height:1.5;margin-top:5px;
+  border-inline-start:2px solid var(--amber);padding-inline-start:7px;align-self:flex-start;max-width:100%}
+html.dark .wex{color:#A5B4FC}
+
+/* notice shown when the device has no English voice */
+.ttsnote{display:block;font-size:12.5px;line-height:1.6;color:#8a5a12;
+  background:#FFF6E6;border:1px solid #F3E2BD;border-inline-start:3px solid var(--amber);
+  border-radius:12px;padding:9px 11px;margin:0 0 14px}
+html.dark .ttsnote{color:#F3D79A;background:#2A2415;border-color:#3a3320}
+
+/* bottom nav: keep up to 5 items comfortable */
+.nav{gap:2px}
+.nav button{max-width:120px;padding:6px 2px;gap:1px}
+.nav .nl{font-size:10.5px}
+.nav .ni svg{width:21px;height:21px}
+
+/* card types: level steps vs reference/grammar/conversation cards */
+.path>.lvl:not(.sec):not(.unit){border-inline-start:4px solid var(--brand)}
+.path>.lvl:not(.sec):not(.unit).locked{border-inline-start-color:var(--line)}
+.lvl.sec{box-shadow:none;border-inline-start:4px solid var(--amber)}
+
+/* stronger connector line between level steps */
+.path .link{width:4px;height:22px;border-radius:4px;background:linear-gradient(var(--brand),var(--line))}

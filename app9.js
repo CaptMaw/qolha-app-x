@@ -19,7 +19,7 @@
       backToWords: 'رجوع للكلمات', wellDone: 'برافو عليك!', soClose: 'قربت خالص',
       correctIn: 'صح في', nextUnlocked: 'المستوى اللي بعده اتفتح 🎉', tryAgainHint: 'جرّب تاني، بسيطة.',
       playAgain: 'العب تاني', back: 'رجوع', best: 'أحسن نتيجة عندك', correct: 'صح',
-      home: 'الرئيسية', words: 'المفردات', game: 'لعبة', allWords: 'كل المفردات', grammar: 'قواعد', lessons: 'دروس', convs: 'محادثات', switchLang: 'English', theme: 'الوضع الليلي'
+      home: 'الرئيسية', words: 'المفردات', game: 'لعبة', allWords: 'كل المفردات', grammar: 'قواعد', lessons: 'دروس', convs: 'محادثات', switchLang: 'English', theme: 'الوضع الليلي', noVoice: 'جهازك مفيهوش صوت إنجليزي، فزرار النطق 🔊 مش هيشتغّل. تقدر تنزّل حزمة صوت إنجليزي من إعدادات اللغة في جهازك.'
     },
     en: {
       app: 'Say it in English', tag: 'Learn English in minutes',
@@ -32,7 +32,7 @@
       backToWords: 'Back to words', wellDone: 'Well done!', soClose: 'So close',
       correctIn: 'correct in', nextUnlocked: 'Next level unlocked 🎉', tryAgainHint: 'Try again, you can do it.',
       playAgain: 'Play again', back: 'Back', best: 'Your best score', correct: 'correct',
-      home: 'Home', words: 'Vocabulary', game: 'Game', allWords: 'All vocabulary', grammar: 'Grammar', lessons: 'lessons', convs: 'Conversations', switchLang: 'عربي', theme: 'Dark mode'
+      home: 'Home', words: 'Vocabulary', game: 'Game', allWords: 'All vocabulary', grammar: 'Grammar', lessons: 'lessons', convs: 'Conversations', switchLang: 'عربي', theme: 'Dark mode', noVoice: 'Your device has no English voice, so the 🔊 button can’t speak. Add an English voice in your device language settings.'
     }
   };
   var LANG = 'ar';
@@ -114,15 +114,21 @@
 
   /* ---------------- audio ---------------- */
   var voice = null;
+  var ttsState = window.speechSynthesis ? 'unknown' : 'none';
   function pickVoice() {
     try {
       var vs = window.speechSynthesis ? (speechSynthesis.getVoices() || []) : [];
       voice = null;
       for (var i = 0; i < vs.length; i++) { if (/en[-_]US/i.test(vs[i].lang)) { voice = vs[i]; break; } }
       if (!voice) for (var j = 0; j < vs.length; j++) { if (/^en/i.test(vs[j].lang)) { voice = vs[j]; break; } }
+      if (vs.length) {
+        var ns = voice ? 'ok' : 'none';
+        if (ns !== ttsState) { ttsState = ns; if (typeof S !== 'undefined' && S && (ui.route === 'unit' || ui.route === 'home')) render(); }
+      }
     } catch (e) {}
   }
   if (window.speechSynthesis) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
+  function ttsNote() { return ttsState === 'none' ? '<p class="ttsnote">🔇 ' + esc(T('noVoice')) + '</p>' : ''; }
   function say(text) {
     if (!window.speechSynthesis || !text) return;
     try {
@@ -229,7 +235,7 @@
           '<span class="lvtxt"><b>' + esc(T('grammar')) + '</b><small>' + GRAMMAR.length + ' ' + esc(T('lessons')) + '</small></span>' +
           '<span class="stars">' + arrow() + '</span></button></div>' +
         '<div class="prog-card"><div class="prog-top"><span>' + esc(T('progress')) + '</span><b>' + totalWords() + ' ' + esc(T('wordsInApp')) + '</b></div>' +
-        '<div class="prog"><i style="width:' + Math.round((totalStars() / (allUnits().length + SECTIONS.length)) * 100) + '%"></i></div></div>' +
+        '<div class="prog"><i style="width:' + Math.min(100, Math.round((totalStars() / ((allUnits().length + SECTIONS.length) * 3)) * 100)) + '%"></i></div></div>' +
         '<p class="hint">' + esc(T('hint')) + '</p>' +
       '</main>';
   }
@@ -258,7 +264,9 @@
   function wordCard(w) {
     return '<div class="word">' +
       '<span class="badge-letter">' + esc(initial(w.en)) + '</span>' +
-      '<span class="wtxt"><b dir="ltr">' + esc(w.en) + '</b><small>' + esc(w.ar) + '</small></span>' +
+      '<span class="wtxt"><b dir="ltr">' + esc(w.en) + '</b><small>' + esc(w.ar) + '</small>' +
+        (w.ex ? '<small class="wex" dir="ltr">' + esc(w.ex) + '</small>' : '') +
+      '</span>' +
       '<button class="speak" data-action="say" data-say="' + esc(w.en) + '" aria-label="' + esc(w.en) + '">' + I.speak + '</button>' +
     '</div>';
   }
@@ -274,6 +282,7 @@
       '<div class="bar">' + back + '<span class="badge">' + starRow(starsFor(u.id)) + '</span></div>' +
       '<h2 class="sec first">' + esc(tt(u, 'title')) + '</h2>' +
       '<p class="sub">' + esc(tt(u, 'sub')) + ' — ' + u.words.length + ' ' + esc(T('word')) + '. ' + esc(T('tap')) + '</p>' +
+      ttsNote() +
       '<div class="words">' + cards + '</div>' +
       '<button class="cta" data-action="quiz" data-unit="' + u.id + '">' + esc(T('startQuiz')) + '</button>' +
     '</main>';
@@ -480,12 +489,17 @@
   var NAVICON = {
     home: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>',
     words: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5h9a3 3 0 0 1 3 3v12H8a3 3 0 0 1-3-3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M17 7.5h1.5a1 1 0 0 1 1 1v12h-9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>',
+    grammar: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5h9a3 3 0 0 1 3 3v12H8a3 3 0 0 1-3-3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M8.5 9h6M8.5 12h6M8.5 15h3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+    convs: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5h16v9H9l-4 3.5v-3.5H4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M8 11h8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
     game: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7.5" width="18" height="9.5" rx="4.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 10.5v3.5M6.2 12.2h3.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="16" cy="11.4" r="1.1" fill="currentColor"/><circle cx="17.8" cy="13.4" r="1.1" fill="currentColor"/></svg>'
   };
   function nav(route) {
-    var items = [['home', T('home')], ['words', T('words')], ['game', T('game')]];
+    var items = [['home', T('home')], ['words', T('words')], ['grammar', T('grammar')]];
+    if (CONVERSATIONS.length) items.push(['convs', T('convs')]);
+    items.push(['game', T('game')]);
+    var active = { lesson: 'grammar', grammar: 'grammar', conv: 'convs', convs: 'convs', level: 'home', unit: 'home' }[ui.route] || ui.route;
     return '<nav class="nav">' + items.map(function (it) {
-      return '<button class="' + (ui.route === it[0] ? 'on' : '') + '" data-action="nav" data-route="' + it[0] + '">' +
+      return '<button class="' + (active === it[0] ? 'on' : '') + '" data-action="nav" data-route="' + it[0] + '">' +
         '<span class="ni">' + NAVICON[it[0]] + '</span><span class="nl">' + esc(it[1]) + '</span></button>';
     }).join('') + '</nav>';
   }

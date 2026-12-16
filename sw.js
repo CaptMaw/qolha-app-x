@@ -1,5 +1,5 @@
-var CACHE = 'qbe-v4';
-var ASSETS = ['./', './index.html', './styles.css', './app.js', './data.js', './manifest.json', './icon-192.png', './icon-512.png'];
+var CACHE = 'qbe-v5';
+var ASSETS = ['./', './index.html', './styles7.css?v=2', './app9.js?v=12', './data14.js?v=2', './manifest.json', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(ASSETS); }).then(function () { return self.skipWaiting(); }));
